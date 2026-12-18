@@ -14,7 +14,7 @@ from litestar.di import NamedDependency, Provide
 from litestar.dto import AbstractDTO, DataclassDTO, DTOConfig, DTOData
 from litestar.handlers import BaseRouteHandler
 from litestar.openapi.config import OpenAPIConfig
-from litestar.openapi.spec import RequestBody
+from litestar.openapi.spec import Example, RequestBody
 from litestar.params import Body, JSONBody, MultipartBody
 from litestar.typing import FieldDefinition
 
@@ -79,31 +79,42 @@ def test_request_body_schema_extra() -> None:
 
     app = Litestar([handler])
     schema = app.openapi_schema.to_schema()
-    resp = next(iter(schema["components"]["schemas"].values()))
-    assert resp["title"] == "Overridden title"
+    body_schema = schema["paths"]["/"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+    assert body_schema["title"] == "Overridden title"
+    components = schema["components"]["schemas"]
+    component_key = next(k for k in components if k.endswith("RequestBody"))
+    assert body_schema["allOf"] == [{"$ref": f"#/components/schemas/{component_key}"}]
+    assert components[component_key]["title"] == "RequestBody"
 
 
-def test_request_body_descriptions_do_not_mutate_shared_component_schema() -> None:
+def test_request_body_metadata_stays_local() -> None:
     @dataclass
     class RequestBody:
         foo: str
 
     @post("/first")
-    async def first(data: Annotated[RequestBody, Body(description="first description")]) -> Any:
+    async def first(
+        data: Annotated[RequestBody, Body(description="first description", examples=[Example(value={"foo": "a"})])],
+    ) -> Any:
         return data
 
     @post("/second")
-    async def second(data: Annotated[RequestBody, Body(description="second description")]) -> Any:
+    async def second(
+        data: Annotated[RequestBody, Body(description="second description", schema_extra={"examples": [{"foo": "b"}]})],
+    ) -> Any:
         return data
 
     for handlers in ([first, second], [second, first]):
-        app = Litestar(handlers)
+        app = Litestar(handlers, openapi_config=OpenAPIConfig(title="test", version="1", create_examples=True))
         schema = app.openapi_schema.to_schema()
         component_key = next(k for k in schema["components"]["schemas"] if k.endswith("RequestBody"))
         assert schema["components"]["schemas"][component_key].get("description") is None
+        assert "examples" not in schema["components"]["schemas"][component_key]
 
         first_schema = schema["paths"]["/first"]["post"]["requestBody"]["content"]["application/json"]["schema"]
         second_schema = schema["paths"]["/second"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        assert first_schema["examples"] == [{"foo": "a"}]
+        assert second_schema["examples"] == [{"foo": "b"}]
         assert first_schema["description"] == "first description"
         assert second_schema["description"] == "second description"
         assert first_schema["allOf"] == [{"$ref": f"#/components/schemas/{component_key}"}]

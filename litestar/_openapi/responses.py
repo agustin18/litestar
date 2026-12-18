@@ -160,11 +160,13 @@ class ResponseFactory:
 
                 result = self.schema_creator.for_field_definition(field_def)
 
-            schema = (
-                result if isinstance(result, Schema) else self.context.schema_registry.from_reference(result).schema
-            )
-            schema.content_encoding = self.route_handler.content_encoding
-            schema.content_media_type = self.route_handler.content_media_type
+            encoding = self.route_handler.content_encoding
+            content_media_type = self.route_handler.content_media_type
+            if isinstance(result, Schema):
+                result.content_encoding = encoding
+                result.content_media_type = content_media_type
+            elif encoding is not None or content_media_type is not None:
+                result = Schema(all_of=[result], content_encoding=encoding, content_media_type=content_media_type)
             response = OpenAPIResponse(
                 content={get_enum_string_value(media_type): OpenAPIMediaType(schema=result)},
                 description=self.create_description(),

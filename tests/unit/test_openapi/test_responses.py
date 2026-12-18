@@ -195,6 +195,30 @@ def test_create_error_responses_with_non_http_status_code() -> None:
     assert house_not_found_exc_response[1].description == HouseNotFoundError.detail
 
 
+def test_shared_response_schema_examples_and_content_annotations() -> None:
+    @get(
+        content_encoding="base64",
+        content_media_type="image/png",
+        responses={201: ResponseSpec(DataclassPerson, generate_examples=True)},
+    )
+    def handler() -> DataclassPerson:
+        return DataclassPersonFactory.build()
+
+    schema = Litestar([handler]).openapi_schema.to_schema()
+    responses = schema["paths"]["/"]["get"]["responses"]
+    ref = responses["201"]["content"]["application/json"]["schema"]
+    assert ref == {"$ref": "#/components/schemas/DataclassPerson"}
+    component = schema["components"]["schemas"]["DataclassPerson"]
+    assert component["examples"]
+    assert "contentEncoding" not in component
+    assert "contentMediaType" not in component
+    assert responses["200"]["content"]["application/json"]["schema"] == {
+        "allOf": [ref],
+        "contentEncoding": "base64",
+        "contentMediaType": "image/png",
+    }
+
+
 def test_create_success_response_with_headers(create_factory: CreateFactoryFixture) -> None:
     @get(
         path="/test",

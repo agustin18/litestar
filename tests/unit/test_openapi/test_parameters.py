@@ -455,12 +455,15 @@ def test_parameter_schema_extra() -> None:
             {"type": "string", "enum": ["denied", "values"]},
         ]
     }
-    assert schema["paths"]["/"]["get"]["parameters"][1]["schema"]["allOf"] == [{"$ref": "#/components/schemas/q2"}]
-    assert schema["paths"]["/"]["get"]["parameters"][1]["description"] == "gender description"
-    assert schema["components"]["schemas"]["q2"]["format"] == "foo"
-    assert schema["paths"]["/"]["get"]["parameters"][2]["schema"]["$ref"] == "#/components/schemas/q3"
-    assert schema["paths"]["/"]["get"]["parameters"][2]["description"] == Gender.__doc__
-    assert schema["components"]["schemas"]["q3"]["format"] == "bar"
+    parameters = schema["paths"]["/"]["get"]["parameters"]
+    components = schema["components"]["schemas"]
+    for parameter, key, expected_format in ((parameters[1], "q2", "foo"), (parameters[2], "q3", "bar")):
+        assert parameter["schema"]["allOf"] == [{"$ref": f"#/components/schemas/{key}"}]
+        assert parameter["schema"]["format"] == expected_format
+        assert "format" not in components[key]
+        assert components[key]["description"] == Gender.__doc__
+    assert parameters[1]["description"] == "gender description"
+    assert parameters[2]["description"] == Gender.__doc__
 
     # Attempt to pass invalid key
     app = Litestar([error_handler])

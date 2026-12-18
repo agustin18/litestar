@@ -362,7 +362,7 @@ class SchemaCreator:
             result = self.process_schema_result(field_definition, result)
 
         if isinstance(result, Reference):
-            wrapper = self.process_schema_result(field_definition, Schema())
+            wrapper = self.not_generating_examples.process_schema_result(field_definition, Schema())
             if wrapper != Schema():
                 wrapper.all_of = [result]
                 return wrapper
@@ -544,6 +544,9 @@ class SchemaCreator:
             A schema instance.
         """
         if (ref := self.schema_registry.get_reference_for_field_definition(field_definition)) is not None:
+            component = self.schema_registry.from_reference(ref).schema
+            if component.properties is not None:  # Recursive references can point to an unfinished component.
+                self._generate_examples_if_needed(field_definition, component)
             return ref
 
         schema = plugin.to_openapi_schema(field_definition=field_definition, schema_creator=self)
@@ -635,6 +638,7 @@ class SchemaCreator:
         schema = self.schema_registry.get_schema_for_field_definition(field_definition)
         schema.type = enum_type
         schema.enum = enum_values
+        self._generate_examples_if_needed(field_definition, schema)
         if schema.title is None:
             schema.title = get_name(field_definition.annotation)
         if schema.description is None:
@@ -689,12 +693,19 @@ class SchemaCreator:
         if ref is None and schema.default is None and field.default is not Empty:
             schema.default = field.default
 
-        if ref is None and not schema.examples and self.generate_examples:
-            from litestar._openapi.schema_generation.examples import create_examples_for_field
-
-            schema.examples = get_json_schema_formatted_examples(create_examples_for_field(field))
-
+        self._generate_examples_if_needed(field, schema)
         return ref or schema
+
+    def _generate_examples_if_needed(self, field: FieldDefinition, schema: Schema) -> None:
+        if not self.generate_examples or schema.examples:
+            return
+        kwarg = field.kwarg_definition
+        if kwarg and (kwarg.examples or (kwarg.schema_extra or {}).get("examples")):
+            return
+
+        from litestar._openapi.schema_generation.examples import create_examples_for_field
+
+        schema.examples = get_json_schema_formatted_examples(create_examples_for_field(field))
 
     def create_component_schema(
         self,
